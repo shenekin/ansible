@@ -1,0 +1,56 @@
+---
+- name: Shutdown Windows servers safely
+  hosts: windows_servers
+  gather_facts: false
+  serial: 1
+  vars_files:
+    - ../../config/windows/connection.yml
+    - ../../config/windows/shutdown.yml
+  vars:
+    confirm_power_operation: false
+    operation_confirmation: ""
+
+  pre_tasks:
+    - name: Confirm target before shutdown
+      ansible.builtin.pause:
+        prompt: "Type shutdown to confirm shutdown of {{ inventory_hostname }} ({{ ansible_host }})"
+      register: shutdown_confirmation
+      when: confirmation_required | bool
+
+    - name: Reject unconfirmed Windows shutdown
+      ansible.builtin.assert:
+        that:
+          - confirm_power_operation | bool
+          - operation_confirmation == 'shutdown'
+          - (shutdown_confirmation.user_input | default('')) == 'shutdown'
+        fail_msg: "Shutdown blocked: set confirm_power_operation=true and confirm the target."
+
+  tasks:
+    - name: Test WinRM before shutdown
+      ansible.windows.win_ping:
+      register: initial_status
+
+    - name: Read Windows facts
+      ansible.builtin.setup:
+
+    - name: Log shutdown request
+      ansible.builtin.copy:
+        dest: "{{ playbook_dir }}/../../logs/windows/{{ inventory_hostname }}-shutdown.txt"
+        mode: "0600"
+        content: |
+          Date: {{ ansible_date_time.iso8601 | default(now()) }}
+          Target: {{ inventory_hostname }}
+          IP: {{ ansible_host }}
+          Operation: shutdown
+          Initial connectivity: connected
+          Status: shutdown requested
+      delegate_to: localhost
+      become: false
+
+    - name: Gracefully shut down Windows server
+      ansible.windows.win_shutdown:
+        reboot: false
+        force: "{{ force_shutdown | bool }}"
+        shutdown_timeout: "{{ shutdown_timeout }}"
+      ignore_errors: true
+      ignore_unreachable: true

@@ -1,0 +1,34 @@
+---
+- name: Install HiveServer2 systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/hiveserver2.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Apache HiveServer2
+      After=network-online.target hive-metastore.service
+      Wants=network-online.target
+
+      [Service]
+      Type=simple
+      User={{ hive_user }}
+      Group={{ hive_group }}
+      Environment=JAVA_HOME={{ java_home }}
+      Environment=HADOOP_HOME={{ hadoop_home }}
+      Environment=HADOOP_CONF_DIR={{ hadoop_conf_dir }}
+      Environment=HIVE_CONF_DIR={{ hive_conf_dir }}
+      Environment=HIVE_PID_DIR={{ hive_pid_dir }}
+      Environment=HADOOP_CLIENT_OPTS=-Xmx{{ hiveserver2_heap_mb }}m
+      ExecStart={{ hive_install_root }}/current/bin/hive --service hiveserver2
+      Restart=on-failure
+      RestartSec=10
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: Reload systemd
+
+- name: Flush systemd handler
+  ansible.builtin.meta: flush_handlers
+

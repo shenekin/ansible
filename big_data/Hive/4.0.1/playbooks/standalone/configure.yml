@@ -1,0 +1,13 @@
+---
+- name: Configure Hive standalone services
+  hosts: hive_nodes
+  become: true
+  gather_facts: true
+  vars_files:
+    - ../../user-config/standalone/user-config.yml
+    - ../../user-config/standalone/user-secrets.yml
+  roles:
+    - hive-config
+    - hive-metastore
+    - hiveserver2
+

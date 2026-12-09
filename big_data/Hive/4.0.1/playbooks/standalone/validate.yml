@@ -1,0 +1,8 @@
+---
+- name: Validate Hive standalone deployment
+  hosts: hive_nodes
+  become: true
+  gather_facts: false
+  roles:
+    - validation
+

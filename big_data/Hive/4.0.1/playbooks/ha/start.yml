@@ -1,0 +1,35 @@
+---
+- name: Start Hive Metastore instances
+  hosts: hive_metastore
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Start and enable Hive Metastore
+      ansible.builtin.systemd:
+        name: hive-metastore
+        state: started
+        enabled: true
+        daemon_reload: true
+
+- name: Start HiveServer2 instances
+  hosts: hive_server2
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Start and enable HiveServer2
+      ansible.builtin.systemd:
+        name: hiveserver2
+        state: started
+        enabled: true
+
+- name: Start load balancer
+  hosts: load_balancers
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Start and enable HAProxy
+      ansible.builtin.systemd:
+        name: haproxy
+        state: started
+        enabled: true
+

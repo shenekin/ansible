@@ -1,0 +1,39 @@
+---
+- name: Restart Windows servers safely
+  hosts: windows_servers
+  gather_facts: false
+  serial: 1
+  vars_files:
+    - ../../config/windows/connection.yml
+    - ../../config/windows/shutdown.yml
+  vars:
+    confirm_power_operation: false
+    operation_confirmation: ""
+
+  pre_tasks:
+    - name: Confirm target before restart
+      ansible.builtin.pause:
+        prompt: "Type restart to confirm restart of {{ inventory_hostname }} ({{ ansible_host }})"
+      register: restart_confirmation
+      when: confirmation_required | bool
+
+    - name: Reject unconfirmed Windows restart
+      ansible.builtin.assert:
+        that:
+          - confirm_power_operation | bool
+          - operation_confirmation == 'restart'
+          - (restart_confirmation.user_input | default('')) == 'restart'
+        fail_msg: "Restart blocked: set confirm_power_operation=true and confirm the target."
+
+  tasks:
+    - name: Test WinRM before restart
+      ansible.windows.win_ping:
+
+    - name: Read Windows facts
+      ansible.builtin.setup:
+
+    - name: Restart Windows server
+      ansible.windows.win_reboot:
+        reboot_timeout: "{{ startup_timeout }}"
+        connect_timeout: "{{ connection_timeout }}"
+        post_reboot_delay: "{{ shutdown_delay_seconds }}"

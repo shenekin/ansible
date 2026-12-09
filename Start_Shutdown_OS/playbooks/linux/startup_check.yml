@@ -1,0 +1,29 @@
+---
+- name: Verify Linux server availability after external startup
+  hosts: linux_servers
+  gather_facts: true
+  vars_files:
+    - ../../config/linux/connection.yml
+    - ../../config/linux/shutdown.yml
+
+  tasks:
+    - name: Wait for SSH availability
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: "{{ ansible_port }}"
+        timeout: "{{ startup_timeout }}"
+        state: started
+      delegate_to: localhost
+      become: false
+
+    - name: Verify SSH connectivity
+      ansible.builtin.ping:
+
+    - name: Read Linux identity
+      ansible.builtin.setup:
+        gather_subset:
+          - min
+
+    - name: Report Linux startup verification
+      ansible.builtin.debug:
+        msg: "Linux startup verified for {{ inventory_hostname }} ({{ ansible_host }})"

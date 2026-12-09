@@ -1,0 +1,19 @@
+---
+- name: Check Linux server status
+  hosts: linux_servers
+  gather_facts: true
+  vars_files:
+    - ../../config/linux/connection.yml
+    - ../../config/linux/shutdown.yml
+  tasks:
+    - name: Check SSH connectivity
+      ansible.builtin.ping:
+
+    - name: Display Linux status
+      ansible.builtin.debug:
+        msg:
+          hostname: "{{ inventory_hostname }}"
+          ansible_host: "{{ ansible_host }}"
+          distribution: "{{ ansible_facts.distribution | default('unknown') }}"
+          distribution_version: "{{ ansible_facts.distribution_version | default('unknown') }}"
+          uptime_seconds: "{{ ansible_facts.uptime_seconds | default('unknown') }}"

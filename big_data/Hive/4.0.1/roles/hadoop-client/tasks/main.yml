@@ -1,0 +1,25 @@
+---
+- name: Verify Hadoop client installation
+  ansible.builtin.stat:
+    path: "{{ hadoop_home }}/bin/hadoop"
+  register: hadoop_client
+
+- name: Require the configured Hadoop client
+  ansible.builtin.assert:
+    that:
+      - hadoop_client.stat.exists
+    fail_msg: "Hadoop client was not found at {{ hadoop_home }}. Install Hadoop 3.x first."
+
+- name: Configure Hive system environment
+  ansible.builtin.copy:
+    dest: /etc/profile.d/hive.sh
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      export JAVA_HOME={{ java_home }}
+      export HADOOP_HOME={{ hadoop_home }}
+      export HADOOP_CONF_DIR={{ hadoop_conf_dir }}
+      export HIVE_HOME={{ hive_install_root }}/current
+      export HIVE_CONF_DIR={{ hive_conf_dir }}
+

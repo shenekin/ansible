@@ -1,0 +1,40 @@
+---
+- name: Install base packages
+  ansible.builtin.apt:
+    name:
+      - curl
+      - tar
+      - wget
+      - python3-psycopg2
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Create Hive system group
+  ansible.builtin.group:
+    name: "{{ hive_group }}"
+    system: true
+    state: present
+
+- name: Create Hive system user
+  ansible.builtin.user:
+    name: "{{ hive_user }}"
+    group: "{{ hive_group }}"
+    system: true
+    home: "{{ hive_install_root }}"
+    shell: /usr/sbin/nologin
+    create_home: false
+    state: present
+
+- name: Create Hive directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: "{{ hive_user }}"
+    group: "{{ hive_group }}"
+    mode: "0755"
+  loop:
+    - "{{ hive_install_root }}"
+    - "{{ hive_log_dir }}"
+    - "{{ hive_pid_dir }}"
+

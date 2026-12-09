@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?xml-stylesheet type="text/xsl" href="configuration.xsl"?>
+<configuration>
+  <property>
+    <name>javax.jdo.option.ConnectionURL</name>
+    <value>{{ hive_jdbc_url }}</value>
+  </property>
+  <property>
+    <name>javax.jdo.option.ConnectionDriverName</name>
+    <value>org.postgresql.Driver</value>
+  </property>
+  <property>
+    <name>javax.jdo.option.ConnectionUserName</name>
+    <value>{{ hive_db_user }}</value>
+  </property>
+  <property>
+    <name>javax.jdo.option.ConnectionPassword</name>
+    <value>{{ hive_db_password }}</value>
+  </property>
+  <property>
+    <name>hive.metastore.uris</name>
+    <value>{{ hive_metastore_uris }}</value>
+  </property>
+  <property>
+    <name>hive.metastore.warehouse.dir</name>
+    <value>{{ metastore_warehouse_dir }}</value>
+  </property>
+  <property>
+    <name>hive.server2.thrift.bind.host</name>
+    <value>{{ hive_server2_thrift_bind_host }}</value>
+  </property>
+  <property>
+    <name>hive.server2.thrift.port</name>
+    <value>{{ hiveserver2_port }}</value>
+  </property>
+  <property>
+    <name>hive.server2.thrift.http.port</name>
+    <value>{{ hiveserver2_http_port }}</value>
+  </property>
+  <property>
+    <name>hive.server2.authentication</name>
+    <value>{{ hive_server2_authentication }}</value>
+  </property>
+  <property>
+    <name>hive.execution.engine</name>
+    <value>{{ hive_execution_engine }}</value>
+  </property>
+</configuration>
+

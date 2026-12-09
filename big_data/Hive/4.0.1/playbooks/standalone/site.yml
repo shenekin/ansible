@@ -1,0 +1,10 @@
+---
+- name: Deploy Hive 4.0.1 standalone
+  ansible.builtin.import_playbook: install.yml
+- name: Configure Hive 4.0.1 standalone
+  ansible.builtin.import_playbook: configure.yml
+- name: Start Hive 4.0.1 standalone
+  ansible.builtin.import_playbook: start.yml
+- name: Validate Hive 4.0.1 standalone
+  ansible.builtin.import_playbook: validate.yml
+

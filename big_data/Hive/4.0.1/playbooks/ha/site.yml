@@ -1,0 +1,10 @@
+---
+- name: Install Hive HA cluster
+  ansible.builtin.import_playbook: install.yml
+- name: Configure Hive HA cluster
+  ansible.builtin.import_playbook: configure.yml
+- name: Start Hive HA cluster
+  ansible.builtin.import_playbook: start.yml
+- name: Validate Hive HA cluster
+  ansible.builtin.import_playbook: validate.yml
+

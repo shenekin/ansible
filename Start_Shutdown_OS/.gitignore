@@ -1,0 +1,4 @@
+config/windows/vault.yml
+config/linux/vault.yml
+logs/*.log
+*.retry

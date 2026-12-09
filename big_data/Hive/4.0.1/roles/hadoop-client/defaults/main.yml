@@ -1,0 +1,5 @@
+---
+hadoop_client_packages:
+  - curl
+  - libpam-modules
+

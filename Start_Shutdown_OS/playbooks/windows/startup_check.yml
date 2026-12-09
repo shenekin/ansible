@@ -1,0 +1,27 @@
+---
+- name: Verify Windows server availability after external startup
+  hosts: windows_servers
+  gather_facts: false
+  vars_files:
+    - ../../config/windows/connection.yml
+    - ../../config/windows/shutdown.yml
+
+  tasks:
+    - name: Wait for WinRM availability
+      ansible.builtin.wait_for:
+        host: "{{ ansible_host }}"
+        port: "{{ ansible_port }}"
+        timeout: "{{ startup_timeout }}"
+        state: started
+      delegate_to: localhost
+      become: false
+
+    - name: Verify WinRM connectivity
+      ansible.windows.win_ping:
+
+    - name: Read Windows identity
+      ansible.builtin.setup:
+
+    - name: Report Windows startup verification
+      ansible.builtin.debug:
+        msg: "Windows startup verified for {{ inventory_hostname }} ({{ ansible_host }})"

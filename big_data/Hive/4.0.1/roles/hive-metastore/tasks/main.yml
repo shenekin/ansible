@@ -1,0 +1,50 @@
+---
+- name: Initialize or upgrade the Metastore schema
+  ansible.builtin.command:
+    argv:
+      - "{{ hive_install_root }}/current/bin/schematool"
+      - "-dbType"
+      - postgres
+      - "-initOrUpgradeSchema"
+  environment:
+    JAVA_HOME: "{{ java_home }}"
+    HADOOP_HOME: "{{ hadoop_home }}"
+    HADOOP_CONF_DIR: "{{ hadoop_conf_dir }}"
+    HIVE_CONF_DIR: "{{ hive_conf_dir }}"
+  become_user: "{{ hive_user }}"
+  register: metastore_schema
+  changed_when: "'Metastore schema' in metastore_schema.stdout"
+  run_once: true
+
+- name: Install Hive Metastore systemd unit
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/hive-metastore.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      [Unit]
+      Description=Apache Hive Metastore
+      After=network-online.target
+      Wants=network-online.target
+
+      [Service]
+      Type=simple
+      User={{ hive_user }}
+      Group={{ hive_group }}
+      Environment=JAVA_HOME={{ java_home }}
+      Environment=HADOOP_HOME={{ hadoop_home }}
+      Environment=HADOOP_CONF_DIR={{ hadoop_conf_dir }}
+      Environment=HIVE_CONF_DIR={{ hive_conf_dir }}
+      Environment=HIVE_PID_DIR={{ hive_pid_dir }}
+      ExecStart={{ hive_install_root }}/current/bin/hive --service metastore
+      Restart=on-failure
+      RestartSec=10
+
+      [Install]
+      WantedBy=multi-user.target
+  notify: Reload systemd
+
+- name: Flush systemd handler
+  ansible.builtin.meta: flush_handlers
+

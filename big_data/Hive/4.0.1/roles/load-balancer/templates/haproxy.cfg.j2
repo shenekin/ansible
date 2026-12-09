@@ -1,0 +1,22 @@
+global
+    log /dev/log local0
+    maxconn 4096
+
+defaults
+    log global
+    mode tcp
+    timeout connect 10s
+    timeout client  1m
+    timeout server  1m
+    retries 3
+
+frontend hive_hiveserver2
+    bind *:{{ hive_lb_port }}
+    default_backend hive_hiveserver2_backends
+
+backend hive_hiveserver2_backends
+    balance leastconn
+{% for host in groups['hive_server2'] %}
+    server {{ host }} {{ hostvars[host].ansible_host | default(hostvars[host].inventory_hostname) }}:{{ hiveserver2_port }} check
+{% endfor %}
+

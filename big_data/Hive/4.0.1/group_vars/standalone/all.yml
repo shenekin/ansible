@@ -1,0 +1,32 @@
+---
+hive_version: "4.0.1"
+hive_user: hive
+hive_group: hive
+hive_install_root: /opt/hive
+hive_conf_dir: /opt/hive/current/conf
+hive_log_dir: /var/log/hive
+hive_pid_dir: /var/run/hive
+hive_download_url: "https://archive.apache.org/dist/hive/hive-{{ hive_version }}/apache-hive-{{ hive_version }}-bin.tar.gz"
+java_package: openjdk-17-jdk
+java_home: /usr/lib/jvm/java-17-openjdk-amd64
+hadoop_home: /opt/hadoop/current
+hadoop_conf_dir: /opt/hadoop/current/etc/hadoop
+hive_metastore_host: "{{ ansible_host }}"
+hive_metastore_port: 9083
+hiveserver2_port: 10000
+hiveserver2_http_port: 10001
+hive_db_type: postgresql
+hive_db_host: 10.168.2.65
+hive_db_port: 5432
+hive_db_name: metastore
+hive_db_user: hive
+hive_db_password: "{{ vault_hive_db_password }}"
+hive_jdbc_url: "jdbc:postgresql://{{ hive_db_host }}:{{ hive_db_port }}/{{ hive_db_name }}"
+metastore_warehouse_dir: hdfs://hadoop-namenode:8020/warehouse
+hive_execution_engine: tez
+hive_enable_ssl: false
+hive_server2_authentication: NOSASL
+hive_server2_thrift_bind_host: "0.0.0.0"
+hive_metastore_uris: "thrift://{{ hive_metastore_host }}:{{ hive_metastore_port }}"
+hive_config_template: hive-site.xml.j2
+

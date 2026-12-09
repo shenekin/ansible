@@ -1,0 +1,26 @@
+---
+- name: Render Hive site configuration
+  ansible.builtin.template:
+    src: "{{ hive_template_root }}/{{ deployment_mode }}/hive-site.xml.j2"
+    dest: "{{ hive_conf_dir }}/hive-site.xml"
+    owner: "{{ hive_user }}"
+    group: "{{ hive_group }}"
+    mode: "0640"
+  notify: Restart Hive services
+
+- name: Render Hive environment configuration
+  ansible.builtin.template:
+    src: "{{ hive_template_root }}/{{ deployment_mode }}/hive-env.sh.j2"
+    dest: "{{ hive_conf_dir }}/hive-env.sh"
+    owner: "{{ hive_user }}"
+    group: "{{ hive_group }}"
+    mode: "0755"
+
+- name: Render Hive logging configuration
+  ansible.builtin.template:
+    src: "{{ hive_template_root }}/{{ deployment_mode }}/hive-log4j2.properties.j2"
+    dest: "{{ hive_conf_dir }}/hive-log4j2.properties"
+    owner: "{{ hive_user }}"
+    group: "{{ hive_group }}"
+    mode: "0644"
+

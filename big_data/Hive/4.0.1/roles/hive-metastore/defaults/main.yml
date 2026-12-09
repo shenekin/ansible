@@ -1,0 +1,4 @@
+---
+hive_metastore_service_name: hive-metastore
+hive_metastore_heap_mb: 1024
+

@@ -1,0 +1,49 @@
+---
+- name: Install PostgreSQL JDBC and client packages
+  ansible.builtin.apt:
+    name:
+      - libpostgresql-jdbc-java
+      - postgresql-client
+    state: present
+    update_cache: true
+
+- name: Install PostgreSQL server for HA database hosts
+  ansible.builtin.apt:
+    name: postgresql
+    state: present
+  when: "'postgresql' in group_names"
+
+- name: Ensure PostgreSQL service is running
+  ansible.builtin.systemd:
+    name: postgresql
+    state: started
+    enabled: true
+  when: "'postgresql' in group_names"
+
+- name: Create Hive Metastore database
+  become_user: "{{ postgresql_admin_user }}"
+  community.postgresql.postgresql_db:
+    name: "{{ hive_db_name }}"
+    state: present
+  when: "'postgresql' in group_names"
+  run_once: true
+
+- name: Create Hive Metastore database user
+  become_user: "{{ postgresql_admin_user }}"
+  community.postgresql.postgresql_user:
+    name: "{{ hive_db_user }}"
+    password: "{{ hive_db_password }}"
+    db: "{{ hive_db_name }}"
+    priv: ALL
+    state: present
+  when: "'postgresql' in group_names"
+  run_once: true
+
+- name: Link PostgreSQL JDBC jar into Hive
+  ansible.builtin.file:
+    src: /usr/share/java/postgresql.jar
+    dest: "{{ hive_install_root }}/current/lib/postgresql.jar"
+    state: link
+    force: true
+  failed_when: false
+

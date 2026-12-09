@@ -1,0 +1,38 @@
+---
+- name: Configure HA Hive cluster configuration
+  hosts: hive_cluster
+  become: true
+  gather_facts: true
+  vars_files:
+    - ../../user-config/ha/user-config.yml
+    - ../../user-config/ha/user-secrets.yml
+  roles:
+    - hive-config
+
+- name: Configure Hive Metastore nodes
+  hosts: hive_metastore
+  become: true
+  gather_facts: true
+  vars_files:
+    - ../../user-config/ha/user-config.yml
+    - ../../user-config/ha/user-secrets.yml
+  roles:
+    - hive-metastore
+
+- name: Configure HiveServer2 nodes
+  hosts: hive_server2
+  become: true
+  gather_facts: true
+  vars_files:
+    - ../../user-config/ha/user-config.yml
+    - ../../user-config/ha/user-secrets.yml
+  roles:
+    - hiveserver2
+
+- name: Configure Hive HA load balancers
+  hosts: load_balancers
+  become: true
+  gather_facts: true
+  roles:
+    - load-balancer
+

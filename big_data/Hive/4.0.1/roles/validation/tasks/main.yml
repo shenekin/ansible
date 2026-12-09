@@ -1,0 +1,39 @@
+---
+- name: Check Hive installation files
+  ansible.builtin.stat:
+    path: "{{ hive_install_root }}/current/bin/hive"
+  register: hive_bin
+
+- name: Assert Hive binary exists
+  ansible.builtin.assert:
+    that:
+      - hive_bin.stat.exists
+    fail_msg: "Hive binary is missing"
+
+- name: Check Hive Metastore port
+  ansible.builtin.wait_for:
+    host: "{{ ansible_host }}"
+    port: "{{ hive_metastore_port }}"
+    timeout: "{{ validation_timeout }}"
+  when: inventory_hostname in groups.get('hive_metastore', [])
+
+- name: Check HiveServer2 port
+  ansible.builtin.wait_for:
+    host: "{{ ansible_host }}"
+    port: "{{ hiveserver2_port }}"
+    timeout: "{{ validation_timeout }}"
+
+- name: Run Hive CLI smoke check
+  ansible.builtin.command:
+    argv:
+      - "{{ hive_install_root }}/current/bin/hive"
+      - "-e"
+      - "show databases;"
+  environment:
+    JAVA_HOME: "{{ java_home }}"
+    HADOOP_HOME: "{{ hadoop_home }}"
+    HIVE_CONF_DIR: "{{ hive_conf_dir }}"
+  become_user: "{{ hive_user }}"
+  register: hive_smoke
+  changed_when: false
+  failed_when: hive_smoke.rc != 0

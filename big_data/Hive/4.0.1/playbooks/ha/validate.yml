@@ -1,0 +1,8 @@
+---
+- name: Validate Hive HA deployment
+  hosts: hive_cluster
+  become: true
+  gather_facts: false
+  roles:
+    - validation
+

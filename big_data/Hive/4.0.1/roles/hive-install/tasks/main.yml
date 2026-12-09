@@ -1,0 +1,39 @@
+---
+- name: Check whether Hive 4.0.1 is installed
+  ansible.builtin.stat:
+    path: "{{ hive_install_root }}/apache-hive-{{ hive_version }}-bin"
+  register: hive_installed
+
+- name: Download Hive archive
+  ansible.builtin.get_url:
+    url: "{{ hive_download_url }}"
+    dest: "{{ hive_archive }}"
+    mode: "0644"
+  when: not hive_installed.stat.exists
+
+- name: Extract Hive archive
+  ansible.builtin.unarchive:
+    src: "{{ hive_archive }}"
+    dest: "{{ hive_install_root }}"
+    remote_src: true
+    owner: "{{ hive_user }}"
+    group: "{{ hive_group }}"
+  when: not hive_installed.stat.exists
+
+- name: Create Hive current symlink
+  ansible.builtin.file:
+    src: "{{ hive_install_root }}/apache-hive-{{ hive_version }}-bin"
+    dest: "{{ hive_install_root }}/current"
+    state: link
+    force: true
+    owner: "{{ hive_user }}"
+    group: "{{ hive_group }}"
+
+- name: Set Hive installation ownership
+  ansible.builtin.file:
+    path: "{{ hive_install_root }}"
+    state: directory
+    owner: "{{ hive_user }}"
+    group: "{{ hive_group }}"
+    recurse: true
+

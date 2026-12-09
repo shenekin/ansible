@@ -1,0 +1,55 @@
+---
+- name: Shutdown Linux servers safely
+  hosts: linux_servers
+  gather_facts: false
+  serial: 1
+  vars_files:
+    - ../../config/linux/connection.yml
+    - ../../config/linux/shutdown.yml
+  vars:
+    confirm_power_operation: false
+    operation_confirmation: ""
+
+  pre_tasks:
+    - name: Confirm target before shutdown
+      ansible.builtin.pause:
+        prompt: "Type shutdown to confirm shutdown of {{ inventory_hostname }} ({{ ansible_host }})"
+      register: shutdown_confirmation
+      when: confirmation_required | bool
+
+    - name: Reject unconfirmed Linux shutdown
+      ansible.builtin.assert:
+        that:
+          - confirm_power_operation | bool
+          - operation_confirmation == 'shutdown'
+          - (shutdown_confirmation.user_input | default('')) == 'shutdown'
+        fail_msg: "Shutdown blocked: set confirm_power_operation=true and confirm the target."
+
+  tasks:
+    - name: Test SSH before shutdown
+      ansible.builtin.ping:
+      register: initial_status
+
+    - name: Read Linux facts
+      ansible.builtin.setup:
+        gather_subset:
+          - min
+
+    - name: Log shutdown request
+      ansible.builtin.copy:
+        dest: "{{ playbook_dir }}/../../logs/linux/{{ inventory_hostname }}-shutdown.txt"
+        mode: "0600"
+        content: |
+          Target: {{ inventory_hostname }}
+          IP: {{ ansible_host }}
+          Operation: shutdown
+          Initial connectivity: connected
+          Status: shutdown requested
+      delegate_to: localhost
+      become: false
+
+    - name: Gracefully shut down Linux server
+      ansible.builtin.shutdown:
+        delay: "{{ shutdown_delay_seconds }}"
+        msg: "Ansible-managed shutdown initiated"
+      ignore_errors: true

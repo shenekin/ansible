@@ -1,0 +1,23 @@
+---
+- name: Test one Hive HA service instance
+  hosts: hive_metastore
+  serial: 1
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Stop first Metastore for failover test
+      ansible.builtin.systemd:
+        name: hive-metastore
+        state: stopped
+
+    - name: Verify a second Metastore endpoint is reachable
+      ansible.builtin.wait_for:
+        host: "{{ hostvars[groups['hive_metastore'] | difference([inventory_hostname]) | first].ansible_host }}"
+        port: "{{ hive_metastore_port }}"
+        timeout: 30
+
+    - name: Restore first Metastore
+      ansible.builtin.systemd:
+        name: hive-metastore
+        state: started
+

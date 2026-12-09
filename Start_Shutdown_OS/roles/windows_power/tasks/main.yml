@@ -1,0 +1,10 @@
+---
+- name: Validate Windows power configuration
+  ansible.builtin.assert:
+    that:
+      - ansible_host is defined
+      - operation in ['shutdown', 'restart', 'startup_check', 'status_check']
+    fail_msg: "Invalid target or operation configuration."
+
+- name: Check Windows connectivity
+  ansible.windows.win_ping:

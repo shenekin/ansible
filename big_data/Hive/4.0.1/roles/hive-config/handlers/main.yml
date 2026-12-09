@@ -1,0 +1,11 @@
+---
+- name: Restart Hive services
+  ansible.builtin.systemd:
+    name: "{{ item }}"
+    state: restarted
+    daemon_reload: true
+  loop:
+    - hive-metastore
+    - hiveserver2
+  failed_when: false
+

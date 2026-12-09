@@ -1,0 +1,8 @@
+---
+hive_download_url: "https://archive.apache.org/dist/hive/hive-4.0.1/apache-hive-4.0.1-bin.tar.gz"
+hive_db_host: 10.168.2.65
+hive_db_port: 5432
+hive_db_name: metastore
+hive_db_user: hive
+metastore_warehouse_dir: hdfs://hadoop-namenode:8020/warehouse
+

@@ -1,0 +1,8 @@
+---
+ansible_connection: winrm
+ansible_port: 5986
+ansible_winrm_transport: ntlm
+ansible_winrm_server_cert_validation: ignore
+ansible_user: "{{ vault_windows_username }}"
+ansible_password: "{{ vault_windows_password }}"
+ansible_winrm_operation_timeout_sec: 30

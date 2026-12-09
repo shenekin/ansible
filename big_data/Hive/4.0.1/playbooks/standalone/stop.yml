@@ -1,0 +1,16 @@
+---
+- name: Stop Hive standalone services
+  hosts: hive_nodes
+  become: true
+  gather_facts: false
+  tasks:
+    - name: Stop HiveServer2
+      ansible.builtin.systemd:
+        name: hiveserver2
+        state: stopped
+
+    - name: Stop Hive Metastore
+      ansible.builtin.systemd:
+        name: hive-metastore
+        state: stopped
+

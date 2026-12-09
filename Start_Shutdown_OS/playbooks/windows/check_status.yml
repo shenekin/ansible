@@ -1,0 +1,21 @@
+---
+- name: Check Windows server status
+  hosts: windows_servers
+  gather_facts: false
+  vars_files:
+    - ../../config/windows/connection.yml
+    - ../../config/windows/shutdown.yml
+  tasks:
+    - name: Check WinRM connectivity
+      ansible.windows.win_ping:
+
+    - name: Gather Windows facts
+      ansible.builtin.setup:
+
+    - name: Display Windows status
+      ansible.builtin.debug:
+        msg:
+          hostname: "{{ inventory_hostname }}"
+          ansible_host: "{{ ansible_host }}"
+          os_name: "{{ ansible_facts.os_name | default('unknown') }}"
+          os_version: "{{ ansible_facts.os_version | default('unknown') }}"

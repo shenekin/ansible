@@ -1,0 +1,12 @@
+---
+operation: shutdown
+shutdown_timeout: 60
+startup_timeout: 600
+connection_timeout: 30
+force_shutdown: false
+confirmation_required: true
+wait_for_shutdown: true
+wait_for_startup: true
+health_check_enabled: true
+logging_enabled: true
+shutdown_delay_seconds: 10

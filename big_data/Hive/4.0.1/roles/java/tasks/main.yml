@@ -1,0 +1,18 @@
+---
+- name: Install Java runtime
+  ansible.builtin.apt:
+    name: "{{ java_package }}"
+    state: present
+    update_cache: true
+
+- name: Verify Java installation
+  ansible.builtin.stat:
+    path: "{{ java_home }}/bin/java"
+  register: hive_java
+
+- name: Assert Java installation
+  ansible.builtin.assert:
+    that:
+      - hive_java.stat.exists
+    fail_msg: "Java was not found at {{ java_home }}/bin/java"
+

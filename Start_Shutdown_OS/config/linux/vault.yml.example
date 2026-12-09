@@ -1,0 +1,5 @@
+---
+# Copy this file to vault.yml, replace placeholders, and encrypt it:
+# ansible-vault encrypt config/linux/vault.yml
+vault_linux_username: "root"
+vault_linux_password: "ekin1qaz@WSX"

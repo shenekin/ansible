@@ -1,0 +1,3 @@
+---
+hive_template_root: "{{ playbook_dir }}/../../templates"
+

@@ -1,0 +1,30 @@
+---
+- name: Validate standalone PostgreSQL 17.x configuration
+  hosts: postgresql_single
+  gather_facts: true
+  any_errors_fatal: true
+  vars_files:
+    - ../user-config/standalone/user-config.yml
+
+  pre_tasks:
+    - name: Require standalone deployment mode
+      ansible.builtin.assert:
+        that:
+          - deployment_mode == 'standalone'
+          - postgresql_version == '17'
+        fail_msg: "This playbook requires standalone mode and PostgreSQL 17."
+
+    - name: Reject unresolved standalone placeholders
+      ansible.builtin.assert:
+        that:
+          - single_node.hostname is not search('<')
+          - single_node.ip_address is not search('<')
+          - network.application_cidr is not search('<')
+        fail_msg: "Complete standalone user-config.yml placeholders before deployment."
+
+  tasks:
+    - name: Validate inventory count
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+        fail_msg: "Standalone mode requires exactly one PostgreSQL host."

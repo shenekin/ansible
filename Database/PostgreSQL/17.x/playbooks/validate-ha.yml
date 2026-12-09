@@ -1,0 +1,34 @@
+---
+- name: Validate PostgreSQL 17.x HA configuration
+  hosts: postgresql_ha
+  gather_facts: true
+  any_errors_fatal: true
+  serial: 1
+  vars_files:
+    - ../user-config/ha/user-config.yml
+
+  pre_tasks:
+    - name: Require HA deployment mode
+      ansible.builtin.assert:
+        that:
+          - deployment_mode == 'ha'
+          - postgresql_version == '17'
+        fail_msg: "This playbook requires HA mode and PostgreSQL 17."
+
+    - name: Reject unresolved HA placeholders
+      ansible.builtin.assert:
+        that:
+          - cluster.name is not search('<')
+          - cluster.scope is not search('<')
+          - network.application_cidr is not search('<')
+          - network.replication_cidr is not search('<')
+        fail_msg: "Complete HA user-config.yml placeholders before deployment."
+
+    - name: Validate quorum and inventory count
+      ansible.builtin.assert:
+        that:
+          - cluster.node_count | int >= 3
+          - (ansible_play_hosts_all | length) == (cluster.node_count | int)
+          - cluster.node_count | int == cluster.node_names | length
+          - cluster.node_count | int == cluster.node_addresses | length
+        fail_msg: "HA node count, inventory hosts, node names, and addresses must match; use at least 3 nodes."

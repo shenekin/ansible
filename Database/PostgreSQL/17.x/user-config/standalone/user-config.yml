@@ -1,0 +1,48 @@
+---
+# Standalone PostgreSQL 17.x configuration
+# Complete every value before deployment.
+
+deployment_mode: standalone
+postgresql_version: "17"
+
+operating_system:
+  distribution: "ubuntu"
+  major_version: "24"
+
+single_node:
+  hostname: "hadoop01"
+  ip_address: "10.30.1.235"
+
+postgresql:
+  listen_addresses: "127.0.0.1,10.30.1.235"
+  port: 5432
+  data_directory: "/var/lib/postgresql/17/main"
+  wal_directory: "NOT_CONFIGURED"
+  max_connections: 200
+  shared_buffers: "20%"
+  effective_cache_size: "10%"
+  timezone: "UTC"
+
+network:
+  application_cidr: "10.30.1.0/24"
+  replication_cidr: "NOT_USED"
+  firewall_enabled: false
+
+storage:
+  data_device: "NOT_CONFIGURED"
+  backup_device_or_path: "NOT_CONFIGURED"
+  filesystem: "NOT_CONFIGURED"
+
+backup:
+  enabled: false
+  tool: "NOT_CONFIGURED"
+  schedule: "NOT_CONFIGURED"
+  retention: "NOT_CONFIGURED"
+
+monitoring:
+  enabled: false
+  prometheus_exporter_port: 9187
+
+maintenance:
+  enable_auto_minor_updates: false
+  maintenance_window: "NOT_CONFIGURED"

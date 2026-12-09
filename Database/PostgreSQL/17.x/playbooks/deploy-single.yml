@@ -1,0 +1,214 @@
+---
+- name: Deploy standalone PostgreSQL 17.x on Ubuntu 24.04
+  hosts: postgresql_single
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  vars_files:
+    - ../user-config/standalone/user-config.yml
+    - ../user-config/standalone/user-secrets.yml
+
+  pre_tasks:
+    - name: Validate deployment mode and target operating system
+      ansible.builtin.assert:
+        that:
+          - deployment_mode == 'standalone'
+          - postgresql_version == '17'
+          - ansible_distribution == 'Ubuntu'
+          - ansible_distribution_version == '24.04'
+          - operating_system.distribution == 'ubuntu'
+          - operating_system.major_version | string == '24'
+        fail_msg: "This playbook requires standalone PostgreSQL 17 on Ubuntu 24.04."
+
+    - name: Validate standalone host and database settings
+      ansible.builtin.assert:
+        that:
+          - ansible_play_hosts_all | length == 1
+          - single_node.ip_address == ansible_host
+          - postgresql.port | int >= 1
+          - postgresql.port | int <= 65535
+          - postgresql.data_directory == '/var/lib/postgresql/17/main'
+          - postgresql.listen_addresses is not search('<')
+          - network.application_cidr is not search('<')
+          - postgresql.max_connections | int > 0
+          - postgresql.timezone is not search('<')
+        fail_msg: "Review standalone inventory and user-config.yml before deployment."
+
+    - name: Check database administrator secret without displaying its value
+      ansible.builtin.set_fact:
+        postgres_admin_secret_defined: "{{ vault_postgresql_admin_password is defined }}"
+        postgres_admin_secret_is_string: "{{ vault_postgresql_admin_password is defined and vault_postgresql_admin_password is string }}"
+        postgres_admin_secret_long_enough: "{{ (vault_postgresql_admin_password | default('') | string | length) >= 20 }}"
+        postgres_admin_secret_has_no_placeholder: "{{ '<' not in (vault_postgresql_admin_password | default('') | string) }}"
+
+    - name: Validate database administrator secret
+      ansible.builtin.assert:
+        that:
+          - postgres_admin_secret_defined | bool
+          - postgres_admin_secret_is_string | bool
+          - postgres_admin_secret_long_enough | bool
+          - postgres_admin_secret_has_no_placeholder | bool
+        fail_msg: "Check user-secrets.yml: the key must be vault_postgresql_admin_password, with a quoted value of at least 20 characters and no template placeholder."
+
+    - name: Validate memory setting formats
+      ansible.builtin.assert:
+        that:
+          - postgresql.shared_buffers is match('^[1-9][0-9]?%$') or postgresql.shared_buffers is match('^[1-9][0-9]*(kB|MB|GB)$')
+          - postgresql.effective_cache_size is match('^[1-9][0-9]?%$') or postgresql.effective_cache_size is match('^[1-9][0-9]*(kB|MB|GB)$')
+        fail_msg: "Memory settings must be a percentage such as 20% or a PostgreSQL size such as 1GB."
+
+  tasks:
+    - name: Update apt package metadata
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install PostgreSQL repository prerequisites
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - python3-psycopg2
+        state: present
+
+    - name: Create PostgreSQL repository key directory
+      ansible.builtin.file:
+        path: /usr/share/postgresql-common/pgdg
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install PostgreSQL Global Development Group repository key
+      ansible.builtin.get_url:
+        url: https://www.postgresql.org/media/keys/ACCC4CF8.asc
+        dest: /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Configure PostgreSQL Global Development Group repository
+      ansible.builtin.apt_repository:
+        repo: "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main"
+        filename: pgdg
+        state: present
+        update_cache: true
+
+    - name: Install PostgreSQL 17
+      ansible.builtin.apt:
+        name:
+          - postgresql-17
+          - postgresql-client-17
+        state: present
+        update_cache: true
+
+    - name: Calculate PostgreSQL shared buffers from a percentage
+      ansible.builtin.set_fact:
+        postgresql_shared_buffers_value: >-
+          {{
+            (
+              (ansible_memtotal_mb | int)
+              * (postgresql.shared_buffers | regex_replace('%$', '') | int)
+              // 100
+            ) | string
+          }}MB
+      when: postgresql.shared_buffers is match('^[1-9][0-9]?%$')
+
+    - name: Use configured PostgreSQL shared buffers size
+      ansible.builtin.set_fact:
+        postgresql_shared_buffers_value: "{{ postgresql.shared_buffers }}"
+      when: postgresql.shared_buffers is match('^[1-9][0-9]*(kB|MB|GB)$')
+
+    - name: Calculate PostgreSQL effective cache size from a percentage
+      ansible.builtin.set_fact:
+        postgresql_effective_cache_size_value: >-
+          {{
+            (
+              (ansible_memtotal_mb | int)
+              * (postgresql.effective_cache_size | regex_replace('%$', '') | int)
+              // 100
+            ) | string
+          }}MB
+      when: postgresql.effective_cache_size is match('^[1-9][0-9]?%$')
+
+    - name: Use configured PostgreSQL effective cache size
+      ansible.builtin.set_fact:
+        postgresql_effective_cache_size_value: "{{ postgresql.effective_cache_size }}"
+      when: postgresql.effective_cache_size is match('^[1-9][0-9]*(kB|MB|GB)$')
+
+    - name: Configure PostgreSQL
+      ansible.builtin.lineinfile:
+        path: /etc/postgresql/17/main/postgresql.conf
+        regexp: '^\s*#?\s*{{ item.name }}\s*='
+        line: "{{ item.name }} = '{{ item.value }}'"
+        owner: root
+        group: postgres
+        mode: "0640"
+      loop:
+        - name: listen_addresses
+          value: "{{ postgresql.listen_addresses }}"
+        - name: port
+          value: "{{ postgresql.port }}"
+        - name: max_connections
+          value: "{{ postgresql.max_connections }}"
+        - name: shared_buffers
+          value: "{{ postgresql_shared_buffers_value }}"
+        - name: effective_cache_size
+          value: "{{ postgresql_effective_cache_size_value }}"
+        - name: timezone
+          value: "{{ postgresql.timezone }}"
+      notify: Restart PostgreSQL
+
+    - name: Allow application network to connect with SCRAM authentication
+      ansible.builtin.blockinfile:
+        path: /etc/postgresql/17/main/pg_hba.conf
+        marker: "# {mark} ANSIBLE MANAGED APPLICATION ACCESS"
+        block: |
+          host all all {{ network.application_cidr }} scram-sha-256
+        owner: root
+        group: postgres
+        mode: "0640"
+      notify: Restart PostgreSQL
+
+    - name: Ensure PostgreSQL service is enabled and started
+      ansible.builtin.service:
+        name: postgresql
+        enabled: true
+        state: started
+
+    - name: Apply PostgreSQL configuration changes
+      ansible.builtin.meta: flush_handlers
+
+    - name: Set password for the PostgreSQL administrator
+      community.postgresql.postgresql_user:
+        name: postgres
+        password: "{{ vault_postgresql_admin_password }}"
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        state: present
+      become_user: postgres
+      no_log: true
+
+    - name: Verify PostgreSQL accepts local connections
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_password: "{{ vault_postgresql_admin_password }}"
+        login_host: 127.0.0.1
+        login_port: "{{ postgresql.port }}"
+        query: "SELECT current_setting('server_version_num')::int AS server_version_num"
+      register: postgresql_version_result
+      no_log: true
+
+    - name: Confirm PostgreSQL 17 is running
+      ansible.builtin.assert:
+        that:
+          - postgresql_version_result.query_result[0].server_version_num | int >= 170000
+          - postgresql_version_result.query_result[0].server_version_num | int < 180000
+        fail_msg: "The running PostgreSQL server is not version 17."
+
+  handlers:
+    - name: Restart PostgreSQL
+      ansible.builtin.service:
+        name: postgresql
+        state: restarted

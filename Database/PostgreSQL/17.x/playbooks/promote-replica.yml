@@ -1,0 +1,163 @@
+---
+- name: Perform a guarded manual PostgreSQL failover
+  hosts: postgresql_ha
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  vars_files:
+    - ../user-config/ha/user-config.yml
+
+  pre_tasks:
+    - name: Require explicit failover confirmation and old-primary fencing
+      ansible.builtin.assert:
+        that:
+          - confirm_manual_failover | default(false) | bool
+          - old_primary_fenced | default(false) | bool
+          - failed_primary is defined
+          - promote_replica is defined
+          - failed_primary == cluster.primary_node
+          - failed_primary in cluster.node_names
+          - promote_replica in cluster.node_names
+          - promote_replica != failed_primary
+          - promote_replica in ansible_play_hosts_all
+          - failed_primary not in ansible_play_hosts_all
+          - (ansible_play_hosts_all | sort) == (cluster.node_names | difference([failed_primary]) | sort)
+        fail_msg: "Fence the old primary, target all surviving nodes, and supply explicit failover confirmation."
+
+  tasks:
+    - name: Verify connectivity to every surviving PostgreSQL node before promotion
+      ansible.builtin.ping:
+
+    - name: Check that every surviving node is still a standby
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        query: "SELECT pg_is_in_recovery() AS in_recovery"
+      become_user: postgres
+      register: survivor_recovery_state
+
+    - name: Refuse promotion if a surviving node is not in recovery
+      ansible.builtin.assert:
+        that:
+          - survivor_recovery_state.query_result[0].in_recovery
+        fail_msg: "Every target survivor must be a running standby before failover."
+
+    - name: Promote the selected standby to primary
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        query: "SELECT pg_promote(true, 60) AS promoted"
+      become_user: postgres
+      register: promote_result
+      when: inventory_hostname == promote_replica
+
+    - name: Confirm that the selected standby was promoted
+      ansible.builtin.assert:
+        that:
+          - promote_result.query_result[0].promoted
+        fail_msg: "PostgreSQL did not confirm promotion."
+      when: inventory_hostname == promote_replica
+
+    - name: Ensure physical replication slots exist on the new primary
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        autocommit: true
+        query: >-
+          SELECT pg_create_physical_replication_slot('{{ cluster.replication_names[item] }}')
+          WHERE NOT EXISTS (
+            SELECT 1 FROM pg_replication_slots
+            WHERE slot_name = '{{ cluster.replication_names[item] }}'
+          )
+      become_user: postgres
+      loop: "{{ cluster.node_names | difference([failed_primary, promote_replica]) }}"
+      when: inventory_hostname == promote_replica
+
+    - name: Point surviving standbys at the new primary
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        autocommit: true
+        query: >-
+          ALTER SYSTEM SET primary_conninfo TO
+          'host={{ cluster.node_addresses[promote_replica] }}
+          port={{ postgresql.port }}
+          user=replicator
+          application_name={{ cluster.replication_names[inventory_hostname] }}
+          passfile=/var/lib/postgresql/.pgpass'
+      become_user: postgres
+      when:
+        - inventory_hostname != promote_replica
+        - inventory_hostname != failed_primary
+
+    - name: Point surviving standbys at their new physical replication slots
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        autocommit: true
+        query: "ALTER SYSTEM SET primary_slot_name TO '{{ cluster.replication_names[inventory_hostname] }}'"
+      become_user: postgres
+      when:
+        - inventory_hostname != promote_replica
+        - inventory_hostname != failed_primary
+
+    - name: Reload surviving standby recovery configuration
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        query: "SELECT pg_reload_conf()"
+      become_user: postgres
+      when:
+        - inventory_hostname != promote_replica
+        - inventory_hostname != failed_primary
+
+    - name: Wait for surviving standbys to stream from the new primary
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        query: >-
+          SELECT count(*)::int AS streaming_count
+          FROM pg_stat_replication
+          WHERE state = 'streaming'
+      become_user: postgres
+      register: failover_stream_status
+      retries: 30
+      delay: 5
+      until: (failover_stream_status.query_result[0].streaming_count | int) >= ((cluster.node_count | int) - 2)
+      when: inventory_hostname == promote_replica
+
+    - name: Wait for the configured synchronous standby after failover
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        query: >-
+          SELECT count(*)::int AS synchronous_count
+          FROM pg_stat_replication
+          WHERE state = 'streaming' AND sync_state = 'sync'
+      become_user: postgres
+      register: failover_sync_status
+      retries: 30
+      delay: 5
+      until: (failover_sync_status.query_result[0].synchronous_count | int) >= (postgresql.synchronous_standby_count | int)
+      when: inventory_hostname == promote_replica
+
+    - name: Report manual failover completion
+      ansible.builtin.debug:
+        msg: "The new primary is {{ promote_replica }}. The old primary remains fenced and must be rebuilt or rewound before rejoining."
+      run_once: true

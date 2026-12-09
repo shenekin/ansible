@@ -1,0 +1,42 @@
+---
+- name: Show PostgreSQL native replication status
+  hosts: postgresql_ha
+  become: true
+  gather_facts: false
+  serial: 1
+  vars_files:
+    - ../user-config/ha/user-config.yml
+
+  tasks:
+    - name: Query whether this PostgreSQL node is in recovery
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        query: "SELECT pg_is_in_recovery() AS in_recovery"
+      become_user: postgres
+      register: local_recovery_status
+
+    - name: Report this node's PostgreSQL role
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }} recovery={{ local_recovery_status.query_result[0].in_recovery }}"
+
+    - name: Query active streaming replicas on the configured primary
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        query: >-
+          SELECT application_name, client_addr, state, sync_state
+          FROM pg_stat_replication
+          ORDER BY application_name
+      become_user: postgres
+      register: primary_replication_status
+      when: inventory_hostname == (status_primary | default(cluster.primary_node))
+
+    - name: Report active streaming replicas
+      ansible.builtin.debug:
+        var: primary_replication_status.query_result
+      when: inventory_hostname == (status_primary | default(cluster.primary_node))

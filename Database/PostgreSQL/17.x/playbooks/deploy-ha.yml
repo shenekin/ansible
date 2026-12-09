@@ -1,0 +1,523 @@
+---
+- name: Preflight, install, and configure PostgreSQL HA nodes
+  hosts: postgresql_ha
+  become: true
+  gather_facts: true
+  any_errors_fatal: true
+  vars_files:
+    - ../user-config/ha/user-config.yml
+    - ../user-config/ha/user-secrets.yml
+
+  pre_tasks:
+    - name: Validate PostgreSQL HA topology and target operating system
+      ansible.builtin.assert:
+        that:
+          - deployment_mode == 'ha'
+          - postgresql_version == '17'
+          - ansible_distribution == 'Ubuntu'
+          - ansible_distribution_version == '24.04'
+          - operating_system.distribution == 'ubuntu'
+          - operating_system.major_version | string == '24'
+          - cluster.node_count | int >= 3
+          - (ansible_play_hosts_all | sort) == (cluster.node_names | sort)
+          - (cluster.node_names | unique | length) == (cluster.node_count | int)
+          - (cluster.node_addresses.keys() | list | sort) == (cluster.node_names | sort)
+          - (cluster.replication_names.keys() | list | sort) == (cluster.node_names | sort)
+          - (cluster.replication_names.values() | unique | length) == (cluster.node_count | int)
+          - cluster.primary_node in cluster.node_names
+          - (cluster.node_names | difference([cluster.primary_node]) | length) >= 2
+          - cluster.node_addresses[inventory_hostname] is match('^[0-9.]+$')
+          - cluster.node_addresses[inventory_hostname] == ansible_host
+          - cluster.replication_names[inventory_hostname] is match('^[A-Za-z0-9_]+$')
+        fail_msg: "HA nodes, addresses, replication names, and Ubuntu 24.04 targets must match."
+
+    - name: Validate PostgreSQL and network settings
+      ansible.builtin.assert:
+        that:
+          - cluster.name is match('^[A-Za-z0-9_-]+$')
+          - postgresql.data_directory == '/var/lib/postgresql/17/main'
+          - postgresql.port | int >= 1
+          - postgresql.port | int <= 65535
+          - postgresql.max_connections | int > 0
+          - postgresql.max_slot_wal_keep_size is match('^[1-9][0-9]*(kB|MB|GB|TB)$')
+          - network.application_cidr is match('^[0-9.]+/[0-9]+$')
+          - network.replication_cidr is match('^[0-9.]+/[0-9]+$')
+          - network.firewall_managed_externally | bool
+          - postgresql.synchronous_replication | bool
+          - postgresql.synchronous_standby_count | int >= 1
+          - (postgresql.synchronous_standby_count | int) <= ((cluster.node_count | int) - 2)
+          - postgresql.shared_buffers is match('^[1-9][0-9]?%$') or postgresql.shared_buffers is match('^[1-9][0-9]*(kB|MB|GB)$')
+          - postgresql.effective_cache_size is match('^[1-9][0-9]?%$') or postgresql.effective_cache_size is match('^[1-9][0-9]*(kB|MB|GB)$')
+        fail_msg: "Review HA cluster settings, CIDRs, synchronous replication, and memory values."
+
+    - name: Validate encrypted PostgreSQL credentials
+      ansible.builtin.assert:
+        that:
+          - vault_postgresql_admin_password is defined
+          - vault_postgresql_admin_password is string
+          - vault_postgresql_admin_password | length >= 20
+          - vault_postgresql_admin_password is not search('<')
+          - vault_postgresql_replication_password is defined
+          - vault_postgresql_replication_password is string
+          - vault_postgresql_replication_password | length >= 20
+          - vault_postgresql_replication_password is not search('<')
+          - vault_postgresql_replication_password is match('^[A-Za-z0-9!@#$%^&*()_+=.-]+$')
+        fail_msg: "Set quoted passwords of at least 20 characters in the encrypted HA secrets file; the replication password must not contain ':' or '\\'."
+      no_log: true
+
+    - name: Inspect existing PostgreSQL configuration and data
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - /etc/postgresql/17/main/postgresql.conf
+        - "{{ postgresql.data_directory }}"
+      register: existing_postgresql_paths
+
+    - name: Find existing PostgreSQL data files
+      ansible.builtin.find:
+        paths: "{{ postgresql.data_directory }}"
+        hidden: true
+        recurse: false
+        file_type: any
+      register: existing_postgresql_files
+      when: existing_postgresql_paths.results[1].stat.isdir | default(false)
+
+    - name: Check that existing configuration belongs to this HA playbook
+      ansible.builtin.command:
+        argv:
+          - grep
+          - -Fxq
+          - "# Managed by PostgreSQL 17.x native streaming replication"
+          - /etc/postgresql/17/main/postgresql.conf
+      register: ha_config_marker
+      changed_when: false
+      failed_when: false
+      when: existing_postgresql_paths.results[0].stat.exists
+
+    - name: Refuse to adopt unrelated PostgreSQL data
+      ansible.builtin.assert:
+        that:
+          - not existing_postgresql_paths.results[0].stat.exists or ha_config_marker.rc == 0
+          - existing_postgresql_paths.results[0].stat.exists or (existing_postgresql_files.matched | default(0) | int) == 0
+        fail_msg: "This HA playbook will not reuse or delete an existing standalone PostgreSQL cluster."
+
+    - name: Remember whether this is a fresh HA node
+      ansible.builtin.set_fact:
+        ha_fresh_node: "{{ not existing_postgresql_paths.results[0].stat.exists }}"
+
+  tasks:
+    - name: Update apt package metadata
+      ansible.builtin.apt:
+        update_cache: true
+        cache_valid_time: 3600
+
+    - name: Install PostgreSQL repository and client prerequisites
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - postgresql-common
+          - python3-psycopg2
+        state: present
+
+    - name: Create PostgreSQL repository key directory
+      ansible.builtin.file:
+        path: /usr/share/postgresql-common/pgdg
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Install PostgreSQL Global Development Group repository key
+      ansible.builtin.get_url:
+        url: https://www.postgresql.org/media/keys/ACCC4CF8.asc
+        dest: /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Configure PostgreSQL Global Development Group repository
+      ansible.builtin.apt_repository:
+        repo: "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt noble-pgdg main"
+        filename: pgdg
+        state: present
+        update_cache: true
+
+    - name: Install PostgreSQL 17
+      ansible.builtin.apt:
+        name:
+          - postgresql-17
+          - postgresql-client-17
+        state: present
+        update_cache: true
+
+    - name: Calculate PostgreSQL shared buffers
+      ansible.builtin.set_fact:
+        ha_shared_buffers: >-
+          {{
+            (
+              (ansible_memtotal_mb | int)
+              * (postgresql.shared_buffers | regex_replace('%$', '') | int)
+              // 100
+            ) | string
+          }}MB
+      when: postgresql.shared_buffers is match('^[1-9][0-9]?%$')
+
+    - name: Use configured PostgreSQL shared buffers size
+      ansible.builtin.set_fact:
+        ha_shared_buffers: "{{ postgresql.shared_buffers }}"
+      when: postgresql.shared_buffers is match('^[1-9][0-9]*(kB|MB|GB)$')
+
+    - name: Calculate PostgreSQL effective cache size
+      ansible.builtin.set_fact:
+        ha_effective_cache_size: >-
+          {{
+            (
+              (ansible_memtotal_mb | int)
+              * (postgresql.effective_cache_size | regex_replace('%$', '') | int)
+              // 100
+            ) | string
+          }}MB
+      when: postgresql.effective_cache_size is match('^[1-9][0-9]?%$')
+
+    - name: Use configured PostgreSQL effective cache size
+      ansible.builtin.set_fact:
+        ha_effective_cache_size: "{{ postgresql.effective_cache_size }}"
+      when: postgresql.effective_cache_size is match('^[1-9][0-9]*(kB|MB|GB)$')
+
+    - name: Mark the PostgreSQL configuration as managed by native HA
+      ansible.builtin.lineinfile:
+        path: /etc/postgresql/17/main/postgresql.conf
+        line: "# Managed by PostgreSQL 17.x native streaming replication"
+        insertbefore: BOF
+      register: ha_config_marker_result
+
+    - name: Configure PostgreSQL streaming replication parameters
+      ansible.builtin.lineinfile:
+        path: /etc/postgresql/17/main/postgresql.conf
+        regexp: '^\s*#?\s*{{ item.name }}\s*='
+        line: "{{ item.name }} = '{{ item.value }}'"
+      loop:
+        - name: listen_addresses
+          value: "{{ cluster.node_addresses[inventory_hostname] }}"
+        - name: port
+          value: "{{ postgresql.port }}"
+        - name: max_connections
+          value: "{{ postgresql.max_connections }}"
+        - name: shared_buffers
+          value: "{{ ha_shared_buffers }}"
+        - name: effective_cache_size
+          value: "{{ ha_effective_cache_size }}"
+        - name: timezone
+          value: "{{ postgresql.timezone }}"
+        - name: wal_level
+          value: replica
+        - name: max_wal_senders
+          value: "{{ cluster.node_count | int + 5 }}"
+        - name: max_replication_slots
+          value: "{{ cluster.node_count | int + 5 }}"
+        - name: hot_standby
+          value: "on"
+        - name: wal_log_hints
+          value: "on"
+        - name: wal_keep_size
+          value: "{{ postgresql.wal_keep_size }}"
+        - name: max_slot_wal_keep_size
+          value: "{{ postgresql.max_slot_wal_keep_size }}"
+        - name: synchronous_commit
+          value: "{{ postgresql.synchronous_commit }}"
+        - name: password_encryption
+          value: scram-sha-256
+      register: ha_postgresql_settings_result
+
+    - name: Allow application and replication networks in pg_hba.conf
+      ansible.builtin.blockinfile:
+        path: /etc/postgresql/17/main/pg_hba.conf
+        marker: "# {mark} NATIVE POSTGRESQL HA ACCESS"
+        block: |
+          host all all {{ network.application_cidr }} scram-sha-256
+          host replication replicator {{ network.replication_cidr }} scram-sha-256
+      register: ha_pg_hba_result
+
+    - name: Record whether PostgreSQL settings changed
+      ansible.builtin.set_fact:
+        ha_postgresql_configuration_changed: >-
+          {{
+            ha_config_marker_result.changed
+            or (ha_postgresql_settings_result.results | selectattr('changed') | list | length > 0)
+            or ha_pg_hba_result.changed
+          }}
+
+- name: Start the designated primary and create replication credentials
+  hosts: postgresql_ha
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  serial: 1
+  vars_files:
+    - ../user-config/ha/user-config.yml
+    - ../user-config/ha/user-secrets.yml
+
+  tasks:
+    - name: Apply primary configuration changes
+      ansible.builtin.systemd:
+        name: postgresql
+        enabled: true
+        state: "{{ 'restarted' if (ha_postgresql_configuration_changed | bool) else 'started' }}"
+      when: inventory_hostname == cluster.primary_node
+
+    - name: Verify that the designated primary is writable
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        query: "SELECT pg_is_in_recovery() AS in_recovery"
+      become_user: postgres
+      register: primary_recovery_state
+      when: inventory_hostname == cluster.primary_node
+
+    - name: Refuse to configure a standby as the initial primary
+      ansible.builtin.assert:
+        that:
+          - not primary_recovery_state.query_result[0].in_recovery
+        fail_msg: "The configured primary_node is in recovery; review HA topology before proceeding."
+      when: inventory_hostname == cluster.primary_node
+
+    - name: Set the PostgreSQL administrator password
+      community.postgresql.postgresql_user:
+        name: postgres
+        password: "{{ vault_postgresql_admin_password }}"
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        state: present
+      become_user: postgres
+      no_log: true
+      when: inventory_hostname == cluster.primary_node
+
+    - name: Create the streaming replication role
+      community.postgresql.postgresql_user:
+        name: replicator
+        password: "{{ vault_postgresql_replication_password }}"
+        role_attr_flags: LOGIN,REPLICATION
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        state: present
+      become_user: postgres
+      no_log: true
+      when: inventory_hostname == cluster.primary_node
+
+- name: Seed and start PostgreSQL standbys
+  hosts: postgresql_ha
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  serial: 1
+  vars_files:
+    - ../user-config/ha/user-config.yml
+    - ../user-config/ha/user-secrets.yml
+
+  tasks:
+    - name: Inspect standby and deployment markers
+      ansible.builtin.stat:
+        path: "{{ item }}"
+      loop:
+        - "{{ postgresql.data_directory }}/standby.signal"
+        - /etc/postgresql/17/main/.native-ha-replica
+      register: replica_markers
+      when: inventory_hostname != cluster.primary_node
+
+    - name: Refuse to overwrite a promoted or partially initialized standby
+      ansible.builtin.assert:
+        that:
+          - not replica_markers.results[1].stat.exists or replica_markers.results[0].stat.exists
+          - replica_markers.results[0].stat.exists or ha_fresh_node | bool
+        fail_msg: "This node is not a fresh host or an existing standby. Inspect it manually; its data will not be overwritten."
+      when: inventory_hostname != cluster.primary_node
+
+    - name: Stop the package-created local PostgreSQL cluster before seeding
+      ansible.builtin.systemd:
+        name: postgresql
+        state: stopped
+      when:
+        - inventory_hostname != cluster.primary_node
+        - ha_fresh_node | bool
+        - not replica_markers.results[0].stat.exists
+
+    - name: Check the package-created data directory
+      ansible.builtin.stat:
+        path: "{{ postgresql.data_directory }}"
+      register: package_data_directory
+      when:
+        - inventory_hostname != cluster.primary_node
+        - ha_fresh_node | bool
+        - not replica_markers.results[0].stat.exists
+
+    - name: Preserve the package-created cluster directory
+      ansible.builtin.command:
+        argv:
+          - mv
+          - --
+          - "{{ postgresql.data_directory }}"
+          - "{{ postgresql.data_directory }}.pre-native-ha-{{ ansible_date_time.iso8601_basic_short }}"
+      when:
+        - inventory_hostname != cluster.primary_node
+        - ha_fresh_node | bool
+        - not replica_markers.results[0].stat.exists
+        - package_data_directory.stat.isdir | default(false)
+
+    - name: Create an empty PostgreSQL data directory for the standby
+      ansible.builtin.file:
+        path: "{{ postgresql.data_directory }}"
+        state: directory
+        owner: postgres
+        group: postgres
+        mode: "0700"
+      when:
+        - inventory_hostname != cluster.primary_node
+        - ha_fresh_node | bool
+        - not replica_markers.results[0].stat.exists
+
+    - name: Install the replication password file
+      ansible.builtin.template:
+        src: ../templates/pgpass.j2
+        dest: /var/lib/postgresql/.pgpass
+        owner: postgres
+        group: postgres
+        mode: "0600"
+      no_log: true
+      when: inventory_hostname != cluster.primary_node
+
+    - name: Seed the standby from the designated primary
+      ansible.builtin.command:
+        argv:
+          - /usr/lib/postgresql/17/bin/pg_basebackup
+          - --dbname
+          - "host={{ cluster.node_addresses[cluster.primary_node] }} port={{ postgresql.port }} user=replicator application_name={{ cluster.replication_names[inventory_hostname] }} passfile=/var/lib/postgresql/.pgpass"
+          - --pgdata
+          - "{{ postgresql.data_directory }}"
+          - --wal-method=stream
+          - --write-recovery-conf
+          - --create-slot
+          - --slot
+          - "{{ cluster.replication_names[inventory_hostname] }}"
+          - --progress
+      become_user: postgres
+      register: basebackup_result
+      changed_when: basebackup_result.rc == 0
+      no_log: true
+      when:
+        - inventory_hostname != cluster.primary_node
+        - ha_fresh_node | bool
+        - not replica_markers.results[0].stat.exists
+
+    - name: Mark the completed standby configuration
+      ansible.builtin.file:
+        path: /etc/postgresql/17/main/.native-ha-replica
+        state: touch
+        owner: root
+        group: root
+        mode: "0644"
+      when:
+        - inventory_hostname != cluster.primary_node
+        - (ha_fresh_node | bool and not replica_markers.results[0].stat.exists) or (replica_markers.results[0].stat.exists and not replica_markers.results[1].stat.exists)
+
+    - name: Start the standby PostgreSQL service
+      ansible.builtin.systemd:
+        name: postgresql
+        enabled: true
+        state: "{{ 'restarted' if (not (ha_fresh_node | bool) and (ha_postgresql_configuration_changed | bool)) else 'started' }}"
+      when: inventory_hostname != cluster.primary_node
+
+    - name: Verify that the node is running as a standby
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        query: "SELECT pg_is_in_recovery() AS in_recovery"
+      become_user: postgres
+      register: standby_recovery_state
+      when: inventory_hostname != cluster.primary_node
+
+    - name: Confirm the node is in recovery
+      ansible.builtin.assert:
+        that:
+          - standby_recovery_state.query_result[0].in_recovery
+        fail_msg: "The configured replica did not enter PostgreSQL recovery."
+      when: inventory_hostname != cluster.primary_node
+
+- name: Verify streaming and enable synchronous replication
+  hosts: postgresql_ha
+  become: true
+  gather_facts: false
+  any_errors_fatal: true
+  serial: 1
+  vars_files:
+    - ../user-config/ha/user-config.yml
+
+  tasks:
+    - name: Wait for all configured standbys to stream
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        query: >-
+          SELECT count(*)::int AS streaming_count
+          FROM pg_stat_replication
+          WHERE state = 'streaming'
+      become_user: postgres
+      register: streaming_status
+      retries: 30
+      delay: 5
+      until: (streaming_status.query_result[0].streaming_count | int) >= ((cluster.node_count | int) - 1)
+      when: inventory_hostname == cluster.primary_node
+
+    - name: Build the synchronous standby application-name list
+      ansible.builtin.set_fact:
+        synchronous_standby_names: "{{ cluster.node_names | difference([inventory_hostname]) | map('extract', cluster.replication_names) | join(', ') }}"
+
+    - name: Configure synchronous standby names on every node for future promotion
+      ansible.builtin.lineinfile:
+        path: /etc/postgresql/17/main/postgresql.conf
+        regexp: '^\s*#?\s*synchronous_standby_names\s*='
+        line: "synchronous_standby_names = 'FIRST {{ postgresql.synchronous_standby_count }} ({{ synchronous_standby_names }})'"
+      register: synchronous_config
+
+    - name: Reload PostgreSQL after configuring synchronous standby names
+      ansible.builtin.command:
+        argv:
+          - pg_ctlcluster
+          - "17"
+          - main
+          - reload
+      changed_when: false
+      when: synchronous_config.changed
+
+    - name: Wait until the configured synchronous standby is active on the primary
+      community.postgresql.postgresql_query:
+        login_db: postgres
+        login_user: postgres
+        login_unix_socket: /var/run/postgresql
+        login_port: "{{ postgresql.port }}"
+        query: >-
+          SELECT count(*)::int AS synchronous_count
+          FROM pg_stat_replication
+          WHERE state = 'streaming' AND sync_state = 'sync'
+      become_user: postgres
+      register: synchronous_status
+      retries: 30
+      delay: 5
+      until: (synchronous_status.query_result[0].synchronous_count | int) >= (postgresql.synchronous_standby_count | int)
+      when:
+        - inventory_hostname == cluster.primary_node
+        - postgresql.synchronous_replication | bool
+
+    - name: Report the PostgreSQL native replication topology
+      ansible.builtin.debug:
+        msg: "Native streaming replication is active. The primary is {{ cluster.primary_node }}; automatic failover and client routing are not configured."
+      run_once: true

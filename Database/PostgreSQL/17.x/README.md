@@ -24,15 +24,17 @@ playbook group.
 
 - Default: 3 PostgreSQL nodes
 - Number of nodes is user configurable
-- PostgreSQL streaming replication
-- Patroni for cluster state and automatic failover
-- etcd as the distributed configuration store
-- HAProxy or a supported load balancer for read/write routing
-- Optional replica-only reads
+- PostgreSQL-native synchronous streaming replication
+- One configured primary and two or more standbys
+- Manual promotion only; no automatic failover or client endpoint management
+- No Patroni, etcd, HAProxy, Keepalived, proxy, or VIP is installed
 
-The user must review quorum and network requirements before deployment.
-A 3-node database cluster is the default, and 2-node clusters are not
-recommended unless quorum dependencies are provided by external etcd nodes.
+Applications must connect to the current primary using a routing mechanism
+managed outside this project. Promotion requires fencing the old primary.
+Synchronous writes may block when the configured synchronous standby count
+cannot be met; this favors durability over write availability.
+Replication-slot WAL retention is capped at 10 GB by default; size this limit
+for disk capacity and expected replica outages.
 
 ## Directory structure
 
@@ -44,6 +46,8 @@ requirements.yml
 inventory/
   standalone/hosts.ini
   ha/hosts.ini
+templates/
+  pgpass.j2
 user-config/
   standalone/
     user-config.yml
@@ -56,6 +60,9 @@ prompts/
   ha.md
 playbooks/
   deploy-single.yml
+  deploy-ha.yml
+  cluster-status.yml
+  promote-replica.yml
   validate-single.yml
   validate-ha.yml
 ```
@@ -94,6 +101,20 @@ Validate an HA configuration:
 ```bash
 ansible-playbook -i inventory/ha/hosts.ini \
   playbooks/validate-ha.yml
+```
+
+Deploy PostgreSQL-native HA on all configured dedicated nodes:
+
+```bash
+ansible-playbook -i inventory/ha/hosts.ini \
+  playbooks/deploy-ha.yml --ask-vault-pass
+```
+
+Show node roles and streaming status:
+
+```bash
+ansible-playbook -i inventory/ha/hosts.ini \
+  playbooks/cluster-status.yml
 ```
 
 See `user-guideline.md` for the complete configuration and deployment process.

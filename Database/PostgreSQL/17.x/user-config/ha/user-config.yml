@@ -1,83 +1,45 @@
 ---
-# High-availability PostgreSQL 17.x configuration
-# Complete every value before deployment.
+# PostgreSQL-native streaming replication. No DCS, proxy, VIP, or failover
+# service is installed by this project.
 
 deployment_mode: ha
 postgresql_version: "17"
 
 operating_system:
-  distribution: "<ubuntu_or_rhel>"
-  major_version: "<supported_version>"
+  distribution: ubuntu
+  major_version: "24"
 
 cluster:
-  name: "<PG_CLUSTER_NAME>"
-  scope: "<PATRONI_SCOPE>"
+  name: pg-ha
+  primary_node: pg-ha01
   node_count: 3
   node_names:
-    - "pg-ha01"
-    - "pg-ha02"
-    - "pg-ha03"
+    - pg-ha01
+    - pg-ha02
+    - pg-ha03
   node_addresses:
     pg-ha01: "<POSTGRESQL_NODE_1_IP>"
     pg-ha02: "<POSTGRESQL_NODE_2_IP>"
     pg-ha03: "<POSTGRESQL_NODE_3_IP>"
+  replication_names:
+    pg-ha01: pg_ha01
+    pg-ha02: pg_ha02
+    pg-ha03: pg_ha03
 
 postgresql:
   port: 5432
-  patroni_restapi_port: 8008
-  data_directory: "/var/lib/postgresql/17/main"
-  wal_directory: "<OPTIONAL_WAL_DIRECTORY>"
-  listen_addresses: "0.0.0.0"
+  data_directory: /var/lib/postgresql/17/main
   max_connections: 300
-  shared_buffers: "<percentage_or_size>"
-  effective_cache_size: "<size>"
+  shared_buffers: "20%"
+  effective_cache_size: "70%"
+  wal_keep_size: 1GB
+  max_slot_wal_keep_size: 10GB
   synchronous_commit: "on"
-  timezone: "UTC"
-  synchronous_mode: "quorum"
-  synchronous_node_count: 1
-
-etcd:
-  architecture: "co-located"
-  client_port: 2379
-  peer_port: 2380
-  node_count: 3
-  node_addresses:
-    pg-ha01: "<POSTGRESQL_NODE_1_IP>"
-    pg-ha02: "<POSTGRESQL_NODE_2_IP>"
-    pg-ha03: "<POSTGRESQL_NODE_3_IP>"
+  synchronous_replication: true
+  synchronous_standby_count: 1
+  timezone: UTC
 
 network:
   application_cidr: "<APPLICATION_NETWORK_CIDR>"
   replication_cidr: "<REPLICATION_NETWORK_CIDR>"
-  inter_node_cidr: "<INTER_NODE_NETWORK_CIDR>"
-  postgres_vip: "<WRITABLE_VIP>"
-  readonly_vip: "<OPTIONAL_READONLY_VIP>"
-  firewall_enabled: true
-
-load_balancer:
-  enabled: true
-  type: "<haproxy_or_cloud_load_balancer>"
-  write_port: 5432
-  readonly_port: 5433
-  health_check_port: 8008
-
-storage:
-  data_device: "<DATA_BLOCK_DEVICE_OR_MOUNT_PATH>"
-  backup_device_or_path: "<BACKUP_PATH>"
-  filesystem: "<ext4_or_xfs>"
-
-backup:
-  enabled: true
-  tool: "<pgBackRest_or_Barman_or_native_script>"
-  schedule: "<cron_schedule>"
-  retention: "<retention_policy>"
-
-monitoring:
-  enabled: true
-  prometheus_exporter_port: 9187
-  patroni_metrics_port: 8008
-
-maintenance:
-  maintenance_window: "<UTC_OR_LOCAL_Maintenance_Window>"
-  rolling_restart: true
-  max_unavailable: 1
+  firewall_managed_externally: true

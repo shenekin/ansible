@@ -1,0 +1,6 @@
+logs/*
+!logs/.gitkeep
+downloads/*
+!downloads/.gitkeep
+reports/*
+!reports/.gitkeep

@@ -1,0 +1,82 @@
+[
+  {
+    "Id": "7zip",
+    "DisplayName": "7-Zip",
+    "Enabled": false,
+    "Version": "",
+    "PackageType": "EXE",
+    "DownloadUrl": "",
+    "Sha256": "",
+    "ExpectedSignerSubject": "",
+    "InstallerArguments": ["/S"],
+    "InstallTimeoutSeconds": 900,
+    "InstallDirectory": "",
+    "SuccessExitCodes": [0, 3010],
+    "Detection": {
+      "Type": "Registry",
+      "Path": "HKLM:\\SOFTWARE\\7-Zip",
+      "Name": "Path",
+      "ExpectedValue": ""
+    }
+  },
+  {
+    "Id": "notepadplusplus",
+    "DisplayName": "Notepad++",
+    "Enabled": false,
+    "Version": "",
+    "PackageType": "EXE",
+    "DownloadUrl": "",
+    "Sha256": "",
+    "ExpectedSignerSubject": "",
+    "InstallerArguments": ["/S"],
+    "InstallTimeoutSeconds": 900,
+    "InstallDirectory": "",
+    "SuccessExitCodes": [0, 3010],
+    "Detection": {
+      "Type": "Registry",
+      "Path": "HKLM:\\SOFTWARE\\Notepad++",
+      "Name": "InstallLocation",
+      "ExpectedValue": ""
+    }
+  },
+  {
+    "Id": "vscode",
+    "DisplayName": "Visual Studio Code",
+    "Enabled": false,
+    "Version": "",
+    "PackageType": "EXE",
+    "DownloadUrl": "",
+    "Sha256": "",
+    "ExpectedSignerSubject": "",
+    "InstallerArguments": ["/VERYSILENT", "/NORESTART", "/MERGETASKS=!runcode"],
+    "InstallTimeoutSeconds": 1200,
+    "InstallDirectory": "",
+    "SuccessExitCodes": [0, 3010],
+    "Detection": {
+      "Type": "File",
+      "Path": "C:\\Program Files\\Microsoft VS Code\\Code.exe",
+      "Name": "",
+      "ExpectedValue": ""
+    }
+  },
+  {
+    "Id": "git",
+    "DisplayName": "Git for Windows",
+    "Enabled": false,
+    "Version": "",
+    "PackageType": "EXE",
+    "DownloadUrl": "",
+    "Sha256": "",
+    "ExpectedSignerSubject": "",
+    "InstallerArguments": ["/VERYSILENT", "/NORESTART"],
+    "InstallTimeoutSeconds": 1200,
+    "InstallDirectory": "",
+    "SuccessExitCodes": [0, 3010],
+    "Detection": {
+      "Type": "File",
+      "Path": "C:\\Program Files\\Git\\cmd\\git.exe",
+      "Name": "",
+      "ExpectedValue": ""
+    }
+  }
+]

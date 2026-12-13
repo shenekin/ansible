@@ -1,0 +1,11 @@
+{
+  "LogDirectory": "logs",
+  "DownloadDirectory": "downloads",
+  "ReportDirectory": "reports",
+  "RequestTimeoutSeconds": 120,
+  "DownloadRetryCount": 3,
+  "RetryDelaySeconds": 5,
+  "RequireAdministrator": true,
+  "RequireAuthenticodeSignature": true,
+  "ContinueOnError": true
+}
